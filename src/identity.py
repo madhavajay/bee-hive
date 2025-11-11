@@ -6,6 +6,7 @@ Handles cryptographic identities, key generation, and credential storage.
 import json
 import hashlib
 import time
+import os
 from pathlib import Path
 from typing import Dict, Tuple
 import base64
@@ -23,8 +24,10 @@ class IdentityManager:
     """
 
     def __init__(self, alias: str = None):
-        self.base_dir = Path("~/.bee-hive").expanduser()
-        self.base_dir.mkdir(exist_ok=True)
+        # Use BEE_HIVE_DIR environment variable if set, otherwise default to ~/.bee-hive
+        base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+        self.base_dir = Path(base_path).expanduser().resolve()
+        self.base_dir.mkdir(exist_ok=True, parents=True)
         self.alias = alias
 
         if alias:
@@ -49,7 +52,9 @@ class IdentityManager:
     @staticmethod
     def node_exists(alias: str) -> bool:
         """Check if a node exists on this machine (machine-level operation)."""
-        node_dir = Path.home() / ".bee-hive" / alias
+        base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+        base_dir = Path(base_path).expanduser().resolve()
+        node_dir = base_dir / alias
         return node_dir.exists() and (node_dir / "identities.json").exists()
 
     def get_local_identity(self) -> Dict:
@@ -218,7 +223,9 @@ class IdentityManager:
     @staticmethod
     def get_key_paths_for_alias(alias: str) -> Tuple[str, str]:
         """Get paths to key files for any alias (machine-level operation)."""
-        identity_dir = Path.home() / ".bee-hive" / alias
+        base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+        base_dir = Path(base_path).expanduser().resolve()
+        identity_dir = base_dir / alias
         keys_dir = identity_dir / "keys"
 
         private_key_file = keys_dir / "private_key.pem"

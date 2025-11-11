@@ -6,6 +6,7 @@ Unified command-line interface for managing nodes and submitting computations.
 import asyncio
 import json
 import sys
+import os
 import getpass
 import subprocess
 from pathlib import Path
@@ -21,9 +22,10 @@ class NodeManager:
     """Manages node processes."""
 
     def __init__(self):
-        # Data is now stored in ~/.bee-hive/{alias}/data/
-        self.base_dir = Path.home() / ".bee-hive"
-        self.base_dir.mkdir(exist_ok=True)
+        # Data is now stored in BEE_HIVE_DIR/{alias}/data/
+        base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+        self.base_dir = Path(base_path).expanduser().resolve()
+        self.base_dir.mkdir(exist_ok=True, parents=True)
         self.pids_file = self.base_dir / "node_pids.json"
 
     def is_running(self, alias: str) -> bool:
@@ -193,30 +195,47 @@ def cli():
 @cli.command()
 @click.option('--nats-url', default=DEFAULT_NATS_URL,
               help='NATS server URL')
-def register(nats_url):
+@click.option('--alias', default=None,
+              help='Node alias/name')
+@click.option('--email', default=None,
+              help='Email address')
+@click.option('--node-type', default=None,
+              type=click.Choice(['heavy', 'light'], case_sensitive=False),
+              help='Node type (heavy or light)')
+@click.option('--password', default=None,
+              help='Password (min 8 characters)')
+def register(nats_url, alias, email, node_type, password):
     """Register a new node on the network."""
 
-    click.echo("╔═══════════════════════════════════════════════════╗")
-    click.echo("║         Bee-Hive Network Registration             ║")
-    click.echo("╚═══════════════════════════════════════════════════╝\n")
+    # Interactive mode if any required arg is missing
+    interactive = not all([alias, email, node_type, password])
 
-    # Collect information
-    node_type = click.prompt(
-        "Node type",
-        type=click.Choice(['heavy', 'light'], case_sensitive=False),
-        default='light'
-    )
+    if interactive:
+        click.echo("╔═══════════════════════════════════════════════════╗")
+        click.echo("║         Bee-Hive Network Registration             ║")
+        click.echo("╚═══════════════════════════════════════════════════╝\n")
 
-    alias = click.prompt("Alias (node name)")
+    # Collect information (interactive or use provided)
+    if not node_type:
+        node_type = click.prompt(
+            "Node type",
+            type=click.Choice(['heavy', 'light'], case_sensitive=False),
+            default='light'
+        )
 
-    email = click.prompt("Email")
+    if not alias:
+        alias = click.prompt("Alias (node name)")
 
-    password = getpass.getpass("Password (min 8 characters): ")
-    password_confirm = getpass.getpass("Confirm password: ")
+    if not email:
+        email = click.prompt("Email")
 
-    if password != password_confirm:
-        click.echo("❌ Passwords do not match", err=True)
-        sys.exit(1)
+    if not password:
+        password = getpass.getpass("Password (min 8 characters): ")
+        password_confirm = getpass.getpass("Confirm password: ")
+
+        if password != password_confirm:
+            click.echo("❌ Passwords do not match", err=True)
+            sys.exit(1)
 
     try:
         # Check if node already exists locally
@@ -283,7 +302,9 @@ def register(nats_url):
         except Exception as e:
             # Rollback local identity if network registration fails
             import shutil
-            node_dir = Path.home() / ".bee-hive" / alias
+            base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+            base_dir = Path(base_path).expanduser().resolve()
+            node_dir = base_dir / alias
             if node_dir.exists():
                 shutil.rmtree(node_dir)
             click.echo(f"❌ Failed to register on network: {e}", err=True)
@@ -465,7 +486,9 @@ def logs(alias):
         sys.exit(1)
 
     # Check if log file exists
-    log_file = Path.home() / ".bee-hive" / alias / "data" / "node.log"
+    base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+    base_dir = Path(base_path).expanduser().resolve()
+    log_file = base_dir / alias / "data" / "node.log"
     if not log_file.exists():
         click.echo(f"❌ Log file not found: {log_file}", err=True)
         click.echo(f"   Node may not have been started yet", err=True)
@@ -540,7 +563,9 @@ def deregister(alias):
         # Remove entire node directory (includes keys, data, identities.json)
         click.echo(f"🗑️  Removing node directory...")
         import shutil
-        node_dir = Path.home() / ".bee-hive" / alias
+        base_path = os.environ.get('BEE_HIVE_DIR', '~/.bee-hive')
+        base_dir = Path(base_path).expanduser().resolve()
+        node_dir = base_dir / alias
         if node_dir.exists():
             shutil.rmtree(node_dir)
             click.echo(f"✅ Removed {node_dir}")

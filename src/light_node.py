@@ -3,6 +3,7 @@ import asyncio
 import json
 import random
 import signal
+from pathlib import Path
 from typing import List
 import msgpack
 from datetime import datetime
@@ -29,15 +30,44 @@ class LightNode(BaseNode):
         return shares
     
     async def execute_computation(self, query: str) -> int:
-        """Execute the actual computation (simulated LLM call)."""
+        """Execute the actual computation by evaluating Python code."""
         logger.info(f"[{self.node_id}] Executing: {query}")
-        await asyncio.sleep(2)  # Simulate LLM processing
 
-        # Generate random response value (0-100)
-        # In real implementation, call Ollama here
-        response = random.randint(0, 100)
-        logger.info(f"[{self.node_id}] Generated response: {response}")
-        return response
+        try:
+            # Try to load values from values.json in current directory or project root
+            values = {}
+            values_file = Path("values.json")
+            if values_file.exists():
+                with open(values_file, 'r') as f:
+                    values = json.load(f)
+                    logger.debug(f"[{self.node_id}] Loaded values from {values_file}: {values}")
+
+            # Safe namespace for evaluation (limited built-ins)
+            safe_namespace = {
+                '__builtins__': {
+                    'abs': abs, 'min': min, 'max': max, 'sum': sum,
+                    'len': len, 'int': int, 'float': float, 'str': str,
+                    'range': range, 'list': list, 'dict': dict,
+                },
+                'random': random,
+                'node_id': self.node_id,  # Make node_id available to expressions
+                'values': values,          # Make loaded values available
+            }
+
+            # Evaluate the query as Python expression
+            result = eval(query, safe_namespace, {})
+
+            # Convert to integer
+            response = int(result) % MODULUS
+            logger.info(f"[{self.node_id}] Computed result: {response}")
+            return response
+
+        except Exception as e:
+            logger.error(f"[{self.node_id}] Error executing computation: {e}")
+            # Fallback to random value
+            response = random.randint(0, 100)
+            logger.warning(f"[{self.node_id}] Using fallback random value: {response}")
+            return response
     
     async def _handle_execute_broadcast(self, msg):
         """Handle execution request broadcast from heavy nodes."""
